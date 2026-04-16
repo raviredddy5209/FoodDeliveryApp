@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Restaurant Dashboard</title>
+<style>
+:root {
+  --primary:#ff6b35; --dark:#1a1a2e; --surface:#16213e; --surface2:#0f3460;
+  --text:#f0f0f0; --muted:#888; --border:rgba(255,255,255,0.1);
+  --success:#4ade80; --danger:#ff6b6b; --gold:#FFD700;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--dark);color:var(--text);font-family:'Segoe UI',sans-serif}
+nav{background:var(--surface);border-bottom:1px solid var(--border);
+  padding:0 2rem;height:60px;display:flex;align-items:center;
+  justify-content:space-between;position:sticky;top:0;z-index:100}
+.brand{font-size:1.2rem;font-weight:700;color:var(--primary)}
+.btn{padding:8px 16px;border:none;border-radius:8px;cursor:pointer;
+  font-weight:600;font-family:inherit;font-size:0.85rem;transition:all 0.2s}
+.btn-primary{background:var(--primary);color:white}
+.btn-primary:hover{background:#e55a25}
+.btn-success{background:#16a34a;color:white}
+.btn-success:hover{background:#15803d}
+.btn-warning{background:#d97706;color:white}
+.btn-outline{background:transparent;border:1px solid var(--border);color:var(--muted)}
+.btn-outline:hover{border-color:var(--primary);color:var(--primary)}
+.btn-small{padding:5px 12px;font-size:0.78rem}
+.main{max-width:1100px;margin:0 auto;padding:2rem}
+/* TABS */
+.tabs{display:flex;gap:4px;background:var(--surface);border:1px solid var(--border);
+  border-radius:10px;padding:4px;width:fit-content;margin-bottom:1.5rem}
+.tab{padding:7px 18px;border-radius:7px;border:none;background:none;
+  color:var(--muted);cursor:pointer;font-family:inherit;font-size:0.88rem;
+  font-weight:500;transition:all 0.2s}
+.tab.active{background:var(--primary);color:white;font-weight:700}
+/* NEW ORDER ALERT */
+.new-order-alert{background:rgba(255,107,53,0.08);border:1px solid rgba(255,107,53,0.3);
+  border-radius:10px;padding:12px 16px;margin-bottom:1rem;display:none;
+  align-items:center;justify-content:space-between;gap:1rem}
+.new-order-alert.show{display:flex}
+/* ORDER CARD */
+.order-card{background:var(--surface2);border:1px solid var(--border);
+  border-radius:10px;padding:1rem;margin-bottom:0.8rem}
+.order-top{display:flex;justify-content:space-between;align-items:start;
+  margin-bottom:8px}
+.order-id{font-weight:700;font-size:0.95rem}
+.badge{display:inline-block;padding:3px 10px;border-radius:20px;
+  font-size:0.7rem;font-weight:600}
+.badge-PLACED{background:rgba(255,215,0,0.1);color:var(--gold);
+  border:1px solid rgba(255,215,0,0.2)}
+.badge-CONFIRMED{background:rgba(74,222,128,0.1);color:var(--success);
+  border:1px solid rgba(74,222,128,0.2)}
+.badge-PREPARING{background:rgba(255,107,53,0.1);color:var(--primary);
+  border:1px solid rgba(255,107,53,0.2)}
+.badge-READY{background:rgba(185,242,255,0.1);color:#b9f2ff;
+  border:1px solid rgba(185,242,255,0.2)}
+.badge-DELIVERED{background:rgba(74,222,128,0.15);color:var(--success);
+  border:1px solid rgba(74,222,128,0.3)}
+.badge-CANCELLED{background:rgba(255,107,107,0.1);color:var(--danger);
+  border:1px solid rgba(255,107,107,0.2)}
+.order-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+/* MODAL */
+.overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.75);
+  z-index:200;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
+.overlay.open{display:flex}
+.modal{background:var(--surface);border:1px solid var(--border);
+  border-radius:16px;width:90%;max-width:500px;padding:1.5rem;
+  max-height:85vh;overflow-y:auto;animation:popIn 0.2s ease}
+@keyframes popIn{from{transform:scale(0.95);opacity:0}to{transform:scale(1);opacity:1}}
+.modal-hdr{display:flex;justify-content:space-between;align-items:center;
+  margin-bottom:1.2rem}
+.modal-title{font-size:1.1rem;font-weight:700}
+.close-btn{background:none;border:none;color:var(--muted);font-size:1.3rem;cursor:pointer}
+.form-group{margin-bottom:0.8rem}
+.form-group label{display:block;font-size:0.75rem;color:var(--muted);
+  margin-bottom:4px;text-transform:uppercase}
+.form-group input,.form-group select{width:100%;padding:9px 12px;
+  background:var(--surface2);border:1px solid var(--border);border-radius:8px;
+  color:var(--text);font-size:0.88rem;outline:none;font-family:inherit}
+.form-group input:focus,.form-group select:focus{border-color:var(--primary)}
+/* RESTAURANT CARD */
+.rest-card{background:var(--surface);border:1px solid var(--border);
+  border-radius:12px;padding:1.2rem;margin-bottom:0.8rem;
+  display:flex;justify-content:space-between;align-items:center}
+/* MENU ITEM ROW */
+.menu-item-row{background:var(--surface2);border:1px solid var(--border);
+  border-radius:8px;padding:10px 14px;margin-bottom:6px;
+  display:flex;justify-content:space-between;align-items:center}
+.toast{position:fixed;bottom:2rem;right:2rem;background:var(--surface);
+  border:1px solid var(--border);border-radius:10px;padding:12px 20px;
+  font-size:0.88rem;transform:translateY(80px);opacity:0;
+  transition:all 0.3s;z-index:999;max-width:280px}
+.toast.show{transform:translateY(0);opacity:1}
+.toast.success{border-color:rgba(74,222,128,0.4)}
+.toast.error{border-color:rgba(255,107,107,0.4)}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="brand">🍽️ Restaurant Dashboard</div>
+  <button class="btn btn-outline btn-small" onclick="logout()">Logout</button>
+</nav>
+
+<div class="main">
+
+  <!-- New order real-time alert -->
+  <div class="new-order-alert" id="newOrderAlert">
+    <div>
+      🔔 <strong>New Order!</strong>
+      <span id="newOrderInfo" style="font-size:0.85rem;color:var(--muted)"></span>
+    </div>
+    <button class="btn btn-primary btn-small"
+      onclick="switchTab('orders',
+        document.querySelectorAll('.tab')[1])">
+      View Orders →
+    </button>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active"
+      onclick="switchTab('restaurants', this)">My Restaurants</button>
+    <button class="tab"
+      onclick="switchTab('orders', this)">Incoming Orders</button>
+    <button class="tab"
+      onclick="switchTab('menu', this)">Manage Menu</button>
+  </div>
+
+  <!-- ── MY RESTAURANTS TAB ──────────────────────────────────────── -->
+  <div id="tab-restaurants">
+    <div style="display:flex;justify-content:space-between;
+      align-items:center;margin-bottom:1rem">
+      <div style="font-size:1.1rem;font-weight:700">My Restaurants</div>
+      <button class="btn btn-primary btn-small"
+        onclick="document.getElementById('addRestOverlay')
+          .classList.add('open')">
+        + Add Restaurant
+      </button>
+    </div>
+    <div id="restaurantList">
+      <div style="color:var(--muted)">Loading...</div>
+    </div>
+  </div>
+
+  <!-- ── INCOMING ORDERS TAB ─────────────────────────────────────── -->
+  <div id="tab-orders" style="display:none">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:1rem">
+      <button class="btn btn-outline btn-small"
+        onclick="loadOrders(null)">All</button>
+      <button class="btn btn-outline btn-small"
+        onclick="loadOrders('PLACED')">🆕 New</button>
+      <button class="btn btn-outline btn-small"
+        onclick="loadOrders('CONFIRMED')">Confirmed</button>
+      <button class="btn btn-outline btn-small"
+        onclick="loadOrders('PREPARING')">Preparing</button>
+      <button class="btn btn-outline btn-small"
+        onclick="loadOrders(null)">↻ Refresh</button>
+    </div>
+    <div id="ordersList">
+      <div style="color:var(--muted)">Loading orders...</div>
+    </div>
+  </div>
+
+  <!-- ── MANAGE MENU TAB ─────────────────────────────────────────── -->
+  <div id="tab-menu" style="display:none">
+    <div style="display:flex;justify-content:space-between;
+      align-items:center;margin-bottom:1rem">
+      <select id="menuRestSelect" class="btn btn-outline"
+        style="cursor:pointer"
+        onchange="loadMenuItems(this.value)">
+        <option value="">Select a restaurant</option>
+      </select>
+      <button class="btn btn-primary btn-small"
+        onclick="document.getElementById('addItemOverlay')
+          .classList.add('open')">
+        + Add Item
+      </button>
+    </div>
+    <div id="menuItemsList"></div>
+  </div>
+
+</div>
+
+<!-- ── ADD RESTAURANT MODAL ────────────────────────────────────────── -->
+<div class="overlay" id="addRestOverlay">
+  <div class="modal">
+    <div class="modal-hdr">
+      <div class="modal-title">Add Restaurant</div>
+      <button class="close-btn"
+        onclick="document.getElementById('addRestOverlay')
+          .classList.remove('open')">✕</button>
+    </div>
+    <div class="form-group">
+      <label>Restaurant Name *</label>
+      <input id="rName" placeholder="e.g. Spice Garden">
+    </div>
+    <div class="form-group">
+      <label>Description</label>
+      <input id="rDesc" placeholder="Short description">
+    </div>
+    <div class="form-group">
+      <label>Address *</label>
+      <input id="rAddr" placeholder="Full address">
+    </div>
+    <div class="form-group">
+      <label>City *</label>
+      <input id="rCity" placeholder="e.g. Hyderabad">
+    </div>
+    <div class="form-group">
+      <label>Cuisine</label>
+      <input id="rCuisine" placeholder="e.g. North Indian, Chinese">
+    </div>
+    <div class="form-group">
+      <label>Image URL (optional)</label>
+      <input id="rImage" placeholder="https://...">
+    </div>
+    <button class="btn btn-primary" style="width:100%;margin-top:0.5rem"
+      onclick="addRestaurant()">Add Restaurant</button>
+  </div>
+</div>
+
+<!-- ── ADD MENU ITEM MODAL ─────────────────────────────────────────── -->
+<div class="overlay" id="addItemOverlay">
+  <div class="modal">
+    <div class="modal-hdr">
+      <div class="modal-title">Add Menu Item</div>
+      <button class="close-btn"
+        onclick="document.getElementById('addItemOverlay')
+          .classList.remove('open')">✕</button>
+    </div>
+    <div class="form-group">
+      <label>Select Restaurant *</label>
+      <select id="itemRestSelect"></select>
+    </div>
+    <div class="form-group">
+      <label>Item Name *</label>
+      <input id="iName" placeholder="e.g. Butter Chicken">
+    </div>
+    <div class="form-group">
+      <label>Description</label>
+      <input id="iDesc" placeholder="e.g. Rich creamy tomato gravy">
+    </div>
+    <div class="form-group">
+      <label>Price (₹) *</label>
+      <input id="iPrice" type="number" placeholder="280">
+    </div>
+    <div class="form-group">
+      <label>Category</label>
+      <input id="iCategory" placeholder="e.g. Main Course, Starter">
+    </div>
+    <button class="btn btn-primary" style="width:100%;margin-top:0.5rem"
+      onclick="addMenuItem()">Add Item</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+<script src="/js/axios.min.js"></script>
+<script>
+
+// ── AUTH ──────────────────────────────────────────────────────────────
+const token = localStorage.getItem('fd_token');
+if (!token) window.location.href = '/index.html';
+axios.defaults.headers.common['Authorization'] =
+    token.startsWith('Bearer ') ? token : 'Bearer ' + token;
+
+let myRestaurants = [];
+
+// ── TAB SWITCHER ──────────────────────────────────────────────────────
+function switchTab(name, btn) {
+    ['restaurants','orders','menu'].forEach(t => {
+        document.getElementById('tab-' + t).style.display =
+            t === name ? 'block' : 'none';
+    });
+    document.querySelectorAll('.tab')
+        .forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+
+    if (name === 'orders')       loadOrders(null);
+    if (name === 'menu')         populateMenuRestSelect();
+}
+
+// ── WEBSOCKET — Listen for new orders ─────────────────────────────────
+// Restaurant subscribes to its own topic
+// When a customer places an order, OrderService broadcasts here
+function connectWebSocket() {
+    const socket = new SockJS('/ws');
+    const client = Stomp.over(socket);
+    client.debug = null;
+
+    client.connect({ Authorization: token }, function() {
+        // Subscribe to new order notifications for each restaurant
+        myRestaurants.forEach(r => {
+            // /topic/restaurant/{id}/new-order
+            // OrderService.placeOrder() publishes here
+            client.subscribe(
+                '/topic/restaurant/' + r.id + '/new-order',
+                function(msg) {
+                    const order = JSON.parse(msg.body);
+                    // Show alert at top of page
+                    const alert = document.getElementById('newOrderAlert');
+                    alert.classList.add('show');
+                    document.getElementById('newOrderInfo').textContent =
+                        ` Order #${order.orderId} — ` +
+                        `₹${order.totalAmount} from ${order.customerName}`;
+                    showToast('🔔 New order received!', 'success');
+                }
+            );
+        });
+    });
+}
+
+// ── LOAD MY RESTAURANTS ───────────────────────────────────────────────
+async function loadMyRestaurants() {
+    try {
+        // GET /api/restaurant/my
+        const res = await axios.get('/api/restaurant/my');
+        myRestaurants = res.data;
+	console.log("Restaurant data" ,  myRestaurants);
+        document.getElementById('restaurantList').innerHTML =
+            myRestaurants.length
+            ? myRestaurants.map(r => `
+                <div class="rest-card">
+                    <div>
+                        <div style="font-weight:700;margin-bottom:3px">
+                          ${r.name}
+                        </div>
+                        <div style="font-size:0.8rem;color:var(--muted)">
+                          ${r.address}, ${r.city}
+                        </div>
+                        <div style="font-size:0.78rem;color:var(--muted)">
+                          ${r.cuisine || ''}
+                        </div>
+                        <div style="margin-top:6px;font-size:0.8rem;
+                          color:${r.open ? 'var(--success)' : 'var(--danger)'}">
+                          ● ${r.open ? 'Open' : 'Closed'}
+                        </div>
+                    </div>
+                    <button
+                      class="btn ${r.open ? 'btn-warning' : 'btn-success'}"
+                      style="white-space:nowrap"
+                      onclick="toggleRestaurant(${r.id})">
+                      ${r.open ? 'Close Now' : 'Open Now'}
+                    </button>
+                </div>`)
+              .join('')
+            : '<div style="color:var(--muted)">No restaurants yet. Add one!</div>';
+
+        connectWebSocket(); // Connect after knowing our restaurant IDs
+    } catch(e) {
+        showToast('Failed to load restaurants', 'error');
+    }
+}
+
+// ── ADD RESTAURANT ────────────────────────────────────────────────────
+async function addRestaurant() {
+    const name = document.getElementById('rName').value.trim();
+    const city = document.getElementById('rCity').value.trim();
+    const addr = document.getElementById('rAddr').value.trim();
+    if (!name || !city || !addr) {
+        showToast('Name, city and address required', 'error');
+        return;
+    }
+    try {
+        await axios.post('/api/restaurant/create', {
+            name, city,
+            description: document.getElementById('rDesc').value.trim(),
+            address: addr,
+            cuisine: document.getElementById('rCuisine').value.trim(),
+            imageUrl: document.getElementById('rImage').value.trim()
+        });
+        document.getElementById('addRestOverlay').classList.remove('open');
+        showToast('Restaurant added!', 'success');
+        loadMyRestaurants();
+    } catch(e) {
+        showToast(e.response?.data?.error || 'Failed', 'error');
+    }
+}
+
+// ── TOGGLE OPEN/CLOSED ────────────────────────────────────────────────
+async function toggleRestaurant(id) {
+    try {
+        await axios.put(`/api/restaurant/${id}/toggle`);
+		console.log(myRestaurants);
+        showToast('Status updated!', 'success');
+        loadMyRestaurants();
+    } catch(e) {
+        showToast('Failed to update', 'error');
+    }
+}
+
+// ── LOAD ORDERS ───────────────────────────────────────────────────────
+async function loadOrders(status) {
+    if (!myRestaurants.length) return;
+    const restId = myRestaurants[0].id; // Use first restaurant
+
+    try {
+        const url = status
+            ? `/api/restaurant/${restId}/orders?status=${status}`
+            : `/api/restaurant/${restId}/orders`;
+        const res = await axios.get(url);
+        const orders = res.data;
+
+        document.getElementById('ordersList').innerHTML =
+            orders.length
+            ? orders.map(o => `
+                <div class="order-card">
+                    <div class="order-top">
+                        <div>
+                            <div class="order-id">Order #${o.orderId}</div>
+                            <div style="font-size:0.8rem;color:var(--muted)">
+                              👤 ${o.customerName} |
+                              📍 ${o.deliveryAddress}
+                            </div>
+                            ${o.notes
+                                ? `<div style="font-size:0.78rem;
+                                     color:var(--primary);margin-top:2px">
+                                     📝 ${o.notes}
+                                   </div>`
+                                : ''}
+                        </div>
+                        <span class="badge badge-${o.status}">
+                          ${o.status}
+                        </span>
+                    </div>
+                    <!-- Items -->
+                    <div style="font-size:0.82rem;color:var(--muted);
+                      margin:6px 0">
+                        ${o.items?.map(i =>
+                            `${i.quantity}× ${i.menuItemName}`
+                          ).join(', ') || ''}
+                    </div>
+                    <!-- Total -->
+                    <div style="color:var(--primary);font-weight:700;
+                      margin-bottom:8px">₹${o.totalAmount}</div>
+                    <!-- Action buttons based on status -->
+                    <div class="order-actions">
+                        ${getOrderActions(o)}
+                    </div>
+                </div>`)
+              .join('')
+            : '<div style="color:var(--muted)">No orders found</div>';
+    } catch(e) {
+        showToast('Failed to load orders', 'error');
+    }
+}
+
+// Return action buttons based on current status
+function getOrderActions(order) {
+    const actions = {
+        PLACED: [
+            { label: '✅ Confirm',  status: 'CONFIRMED', cls: 'btn-success' },
+            { label: '❌ Reject',   status: 'CANCELLED', cls: 'btn-outline' }
+        ],
+        CONFIRMED: [
+            { label: '👨‍🍳 Start Preparing', status: 'PREPARING', cls: 'btn-warning' }
+        ],
+        PREPARING: [
+            { label: '✅ Mark Ready', status: 'READY', cls: 'btn-success' }
+        ]
+    };
+
+    const btns = actions[order.status] || [];
+    return btns.map(b =>
+        `<button class="btn ${b.cls} btn-small"
+           onclick="updateOrderStatus(${order.orderId}, '${b.status}')">
+           ${b.label}
+         </button>`
+    ).join('');
+}
+
+// ── UPDATE ORDER STATUS ───────────────────────────────────────────────
+async function updateOrderStatus(orderId, status) {
+    try {
+        // PUT /api/restaurant/orders/{id}/status
+        // Body: { status: "CONFIRMED" }
+        await axios.put(`/api/restaurant/orders/${orderId}/status`,
+            { status });
+        showToast(`Order updated to ${status}`, 'success');
+        loadOrders(null); // reload list
+    } catch(e) {
+        showToast(e.response?.data?.error || 'Failed', 'error');
+    }
+}
+
+// ── MENU MANAGEMENT ───────────────────────────────────────────────────
+function populateMenuRestSelect() {
+    const opts = myRestaurants
+        .map(r => `<option value="${r.id}">${r.name}</option>`)
+        .join('');
+    document.getElementById('menuRestSelect').innerHTML =
+        '<option value="">Select restaurant</option>' + opts;
+    document.getElementById('itemRestSelect').innerHTML = opts;
+}
+
+async function loadMenuItems(restaurantId) {
+    if (!restaurantId) return;
+    try {
+        // GET /api/restaurant/{id}/menu (all items including unavailable)
+        const res = await axios.get(
+            `/api/restaurant/${restaurantId}/menu`);
+        document.getElementById('menuItemsList').innerHTML =
+            res.data.map(item => `
+            <div class="menu-item-row">
+                <div>
+                    <div style="font-weight:600">${item.name}</div>
+                    <div style="font-size:0.75rem;color:var(--muted)">
+                      ${item.category || ''}
+                    </div>
+                    <div style="color:var(--primary);font-weight:700">
+                      ₹${item.price}
+                    </div>
+                </div>
+                <span style="font-size:0.8rem;
+                  color:${item.available
+                    ? 'var(--success)' : 'var(--danger)'}">
+                  ${item.available ? '● Available' : '● Unavailable'}
+                </span>
+            </div>`).join('') ||
+            '<div style="color:var(--muted)">No menu items yet</div>';
+    } catch(e) {
+        showToast('Failed to load menu', 'error');
+    }
+}
+
+async function addMenuItem() {
+    const restId = document.getElementById('itemRestSelect').value;
+    const name   = document.getElementById('iName').value.trim();
+    const price  = document.getElementById('iPrice').value;
+    if (!restId || !name || !price) {
+        showToast('Restaurant, name and price required', 'error');
+        return;
+    }
+    try {
+        // POST /api/restaurant/{id}/menu
+        await axios.post(`/api/restaurant/${restId}/menu`, {
+            name,
+            description: document.getElementById('iDesc').value.trim(),
+            price: parseFloat(price),
+            category: document.getElementById('iCategory').value.trim()
+        });
+        document.getElementById('addItemOverlay').classList.remove('open');
+        showToast('Menu item added!', 'success');
+        loadMenuItems(restId);
+    } catch(e) {
+        showToast(e.response?.data?.error || 'Failed', 'error');
+    }
+}
+
+function logout() {
+    localStorage.removeItem('fd_token');
+    window.location.href = '/index.html';
+}
+
+function showToast(msg, type) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = 'toast show' + (type ? ' ' + type : '');
+    setTimeout(() => t.className = 'toast', 3500);
+}
+
+// ── INIT ──────────────────────────────────────────────────────────────
+loadMyRestaurants();
+</script>
+</body>
+</html>

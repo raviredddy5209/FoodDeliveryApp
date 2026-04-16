@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FoodDelivery — Order Food</title>
+<style>
+:root {
+  --primary: #ff6b35; --dark: #1a1a2e; --surface: #16213e;
+  --surface2: #0f3460; --text: #f0f0f0; --muted: #888;
+  --border: rgba(255,255,255,0.1); --success: #4ade80; --danger: #ff6b6b;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--dark); color: var(--text);
+  font-family: 'Segoe UI', sans-serif; }
+
+/* ── NAV ─────────────────────────────────────────────────────────── */
+nav {
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  padding: 0 2rem; height: 60px; display: flex; align-items: center;
+  justify-content: space-between; position: sticky; top: 0; z-index: 100;
+}
+.brand { font-size: 1.2rem; font-weight: 700; color: var(--primary); }
+.nav-right { display: flex; align-items: center; gap: 10px; }
+.user-name { font-size: 0.83rem; color: var(--muted); }
+
+/* ── BUTTONS ──────────────────────────────────────────────────────── */
+.btn { padding: 8px 16px; border: none; border-radius: 8px;
+  cursor: pointer; font-weight: 600; font-family: inherit;
+  font-size: 0.85rem; transition: all 0.2s; }
+.btn-primary { background: var(--primary); color: white; }
+.btn-primary:hover { background: #e55a25; }
+.btn-outline { background: transparent; border: 1px solid var(--border);
+  color: var(--muted); }
+.btn-outline:hover { border-color: var(--primary); color: var(--primary); }
+.btn-danger { background: transparent; border: 1px solid rgba(255,107,107,0.4);
+  color: var(--danger); padding: 5px 12px; font-size: 0.78rem; }
+.btn-small { padding: 5px 12px; font-size: 0.8rem; }
+
+/* ── MAIN ─────────────────────────────────────────────────────────── */
+.main { max-width: 1100px; margin: 0 auto; padding: 2rem; }
+
+/* ── LIVE ORDER PANEL ─────────────────────────────────────────────── */
+/* Shown when customer has an active order — updates in real-time */
+.live-panel {
+  background: var(--surface);
+  border: 1px solid rgba(255,107,53,0.3);
+  border-radius: 14px;
+  padding: 1.2rem 1.5rem;
+  margin-bottom: 1.5rem;
+  display: none; /* hidden until order placed */
+}
+.live-panel.show { display: block; }
+.live-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+.live-title { font-weight: 700; font-size: 1rem; }
+.live-msg {
+  font-size: 0.83rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+/* ── STATUS STEPS ─────────────────────────────────────────────────── */
+/* Shows order progress visually */
+.status-steps { display: flex; gap: 6px; flex-wrap: wrap; }
+.step {
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--surface2);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  transition: all 0.3s;
+}
+/* Past steps — completed */
+.step.done {
+  background: rgba(74,222,128,0.1);
+  color: var(--success);
+  border-color: rgba(74,222,128,0.3);
+}
+/* Current step — highlighted */
+.step.active {
+  background: var(--primary);
+  color: white;
+  border-color: var(--primary);
+}
+
+/* ── SEARCH BAR ───────────────────────────────────────────────────── */
+.search-bar {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 1.5rem;
+  align-items: center;
+}
+.search-bar input {
+  flex: 1;
+  max-width: 300px;
+  padding: 9px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.88rem;
+  outline: none;
+  font-family: inherit;
+}
+.search-bar input:focus { border-color: var(--primary); }
+
+/* ── RESTAURANT GRID ──────────────────────────────────────────────── */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1rem;
+}
+.restaurant-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.2s, transform 0.2s;
+}
+.restaurant-card:hover {
+  border-color: var(--primary);
+  transform: translateY(-2px);
+}
+.card-img {
+  width: 100%;
+  height: 140px;
+  object-fit: cover;
+  background: var(--surface2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 3rem;
+}
+.card-body { padding: 12px 14px; }
+.card-name { font-weight: 700; margin-bottom: 3px; }
+.card-meta { font-size: 0.78rem; color: var(--muted); }
+.open-badge {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+.open { background: rgba(74,222,128,0.1); color: var(--success); }
+.closed { background: rgba(255,107,107,0.1); color: var(--danger); }
+
+/* ── MODAL ────────────────────────────────────────────────────────── */
+.overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.75);
+  z-index: 200;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(4px);
+}
+.overlay.open { display: flex; }
+.modal {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  width: 90%;
+  max-width: 600px;
+  max-height: 85vh;
+  overflow-y: auto;
+  padding: 1.5rem;
+  animation: popIn 0.2s ease;
+}
+@keyframes popIn {
+  from { transform: scale(0.95); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+.modal-title { font-size: 1.1rem; font-weight: 700; }
+.close-btn {
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 1.3rem;
+  cursor: pointer;
+  line-height: 1;
+}
+
+/* ── MENU ITEM ROW ────────────────────────────────────────────────── */
+.menu-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.menu-row:last-child { border-bottom: none; }
+.item-name { font-weight: 600; font-size: 0.9rem; }
+.item-desc { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+.item-price { color: var(--primary); font-weight: 700; margin-top: 3px; }
+.qty-controls { display: flex; align-items: center; gap: 10px; }
+.qty-btn {
+  background: var(--surface2);
+  border: none;
+  color: var(--text);
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 1.1rem;
+  line-height: 1;
+  transition: background 0.2s;
+}
+.qty-btn:hover { background: var(--primary); }
+.qty-num { min-width: 20px; text-align: center; font-weight: 600; }
+
+/* ── CART BAR ─────────────────────────────────────────────────────── */
+/* Fixed at bottom — appears when cart has items */
+.cart-bar {
+  position: fixed;
+  bottom: 0; left: 0; right: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  padding: 1rem 2rem;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  box-shadow: 0 -4px 20px rgba(0,0,0,0.3);
+  z-index: 150;
+}
+.cart-bar.show { display: flex; }
+.cart-info { flex: 1; }
+.cart-count { font-weight: 700; margin-bottom: 2px; }
+.cart-total { color: var(--primary); font-size: 1.1rem; font-weight: 800; }
+
+/* ── CHECKOUT FORM ────────────────────────────────────────────────── */
+.form-group { margin-bottom: 0.8rem; }
+.form-group label {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-bottom: 4px;
+  text-transform: uppercase;
+}
+.form-group input {
+  width: 100%;
+  padding: 9px 12px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.88rem;
+  outline: none;
+  font-family: inherit;
+}
+.form-group input:focus { border-color: var(--primary); }
+
+/* ── ORDER HISTORY CARD ───────────────────────────────────────────── */
+.order-hist-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.2rem;
+  margin-bottom: 1rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.status-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 20px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: rgba(255,107,53,0.1);
+  color: var(--primary);
+  border: 1px solid rgba(255,107,53,0.2);
+}
+.status-badge.DELIVERED {
+  background: rgba(74,222,128,0.1);
+  color: var(--success);
+  border-color: rgba(74,222,128,0.2);
+}
+.status-badge.CANCELLED {
+  background: rgba(255,107,107,0.1);
+  color: var(--danger);
+  border-color: rgba(255,107,107,0.2);
+}
+
+/* ── TOAST ────────────────────────────────────────────────────────── */
+.toast {
+  position: fixed;
+  bottom: 5rem;
+  right: 2rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 20px;
+  font-size: 0.88rem;
+  transform: translateY(80px);
+  opacity: 0;
+  transition: all 0.3s;
+  z-index: 999;
+  max-width: 300px;
+}
+.toast.show { transform: translateY(0); opacity: 1; }
+.toast.success { border-color: rgba(74,222,128,0.4); }
+.toast.error { border-color: rgba(255,107,107,0.4); }
+
+.page-pad { height: 80px; }
+</style>
+</head>
+<body>
+
+<!-- ── NAVBAR ─────────────────────────────────────────────────────── -->
+<nav>
+  <div class="brand">🍔 FoodDelivery</div>
+  <div class="nav-right">
+    <span class="user-name" id="userName"></span>
+    <button class="btn btn-outline btn-small" onclick="showSection('orders')">
+      My Orders
+    </button>
+    <button class="btn btn-outline btn-small" onclick="logout()">
+      Logout
+    </button>
+  </div>
+</nav>
+
+<!-- ── LIVE ORDER TRACKING PANEL ──────────────────────────────────── -->
+<!-- Hidden until order is placed — WebSocket updates this in real-time -->
+<div class="main" id="liveSection" style="padding-bottom:0">
+  <div class="live-panel" id="livePanel">
+    <div class="live-header">
+      <div>
+        <div class="live-title">
+          🔴 Live: Order #<span id="liveOrderId">—</span>
+        </div>
+        <div class="live-msg" id="liveMsg">Waiting for update...</div>
+      </div>
+      <button class="btn btn-outline btn-small"
+        onclick="document.getElementById('livePanel').classList.remove('show')">
+        Hide
+      </button>
+    </div>
+    <!-- Step indicators — each becomes active as order progresses -->
+    <div class="status-steps">
+      <div class="step" id="step-PLACED">📋 Placed</div>
+      <div class="step" id="step-CONFIRMED">✅ Confirmed</div>
+      <div class="step" id="step-PREPARING">👨‍🍳 Preparing</div>
+      <div class="step" id="step-READY">🎁 Ready</div>
+      <div class="step" id="step-PICKED_UP">🛵 Picked Up</div>
+      <div class="step" id="step-DELIVERED">🏠 Delivered</div>
+    </div>
+  </div>
+</div>
+
+<!-- ── MAIN CONTENT ────────────────────────────────────────────────── -->
+<div class="main">
+
+  <!-- RESTAURANTS SECTION -->
+  <div id="sec-restaurants">
+    <div class="search-bar">
+      <input id="cityInput" placeholder="🔍 Search by city or name..."
+        oninput="filterRestaurants(this.value)">
+      <button class="btn btn-outline btn-small" onclick="loadRestaurants()">
+        ↻ Refresh
+      </button>
+    </div>
+
+    <div style="font-size:1.1rem;font-weight:700;margin-bottom:1rem">
+      🍽️ Restaurants Near You
+    </div>
+    <div class="grid" id="restaurantsGrid">
+      <div style="color:var(--muted)">Loading restaurants...</div>
+    </div>
+  </div>
+
+  <!-- ORDERS SECTION (hidden by default) -->
+  <div id="sec-orders" style="display:none">
+    <div style="display:flex;align-items:center;gap:1rem;margin-bottom:1.5rem">
+      <button class="btn btn-outline btn-small"
+        onclick="showSection('restaurants')">← Back</button>
+      <div style="font-size:1.1rem;font-weight:700">🎟️ My Order History</div>
+    </div>
+    <div id="orderHistList"></div>
+  </div>
+
+  <div class="page-pad"></div>
+</div>
+
+<!-- ── MENU MODAL ──────────────────────────────────────────────────── -->
+<div class="overlay" id="menuOverlay">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="menuModalTitle">Menu</div>
+      <button class="close-btn"
+        onclick="closeOverlay('menuOverlay')">✕</button>
+    </div>
+    <div id="menuItemsContainer">
+      <!-- Menu items rendered here by JS -->
+    </div>
+  </div>
+</div>
+
+<!-- ── CHECKOUT MODAL ──────────────────────────────────────────────── -->
+<div class="overlay" id="checkoutOverlay">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">🛒 Confirm Your Order</div>
+      <button class="close-btn"
+        onclick="closeOverlay('checkoutOverlay')">✕</button>
+    </div>
+    <!-- Cart items summary -->
+    <div id="checkoutItemsSummary"></div>
+    <!-- Divider -->
+    <div style="border-top:1px solid var(--border);margin:1rem 0;
+      padding-top:1rem">
+      <div class="form-group">
+        <label>Delivery Address *</label>
+        <input id="deliveryAddress"
+          placeholder="Enter your full delivery address">
+      </div>
+      <div class="form-group">
+        <label>Special Instructions (optional)</label>
+        <input id="orderNotes"
+          placeholder="e.g. No onions, extra spicy, ring the bell">
+      </div>
+      <!-- Total -->
+      <div style="display:flex;justify-content:space-between;
+        align-items:center;margin-top:1rem;font-size:1.1rem;font-weight:700">
+        <span>Total Amount</span>
+        <span id="checkoutTotal" style="color:var(--primary)">₹0</span>
+      </div>
+      <button class="btn btn-primary"
+        style="width:100%;margin-top:1rem"
+        onclick="placeOrder()">
+        Place Order
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ── CART BAR (fixed bottom) ────────────────────────────────────── -->
+<div class="cart-bar" id="cartBar">
+  <div class="cart-info">
+    <div class="cart-count" id="cartCount">0 items</div>
+    <div class="cart-total" id="cartTotal">₹0</div>
+  </div>
+  <button class="btn btn-primary" onclick="openCheckout()">
+    Checkout →
+  </button>
+</div>
+
+<!-- ── TOAST ───────────────────────────────────────────────────────── -->
+<div class="toast" id="toast"></div>
+
+<!-- SockJS + STOMP for WebSocket real-time connection -->
+<script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+<script src="/js/axios.min.js"></script>
+<script>
+
+// ── AUTH CHECK ────────────────────────────────────────────────────────
+const token = localStorage.getItem('fd_token');
+if (!token) window.location.href = '/index.html';
+
+// Set token on ALL future axios calls
+axios.defaults.headers.common['Authorization'] =
+    token.startsWith('Bearer ') ? token : 'Bearer ' + token;
+
+// Decode user info from JWT (no API call needed)
+const payload = JSON.parse(atob(token.split('.')[1]));
+const userEmail = payload.sub; // email is stored as 'sub' in JWT
+document.getElementById('userName').textContent =
+    'Hi, ' + userEmail.split('@')[0]; // show name before @
+
+// ── STATE ─────────────────────────────────────────────────────────────
+let allRestaurants = [];  // all restaurants from API
+let cart = {};            // { menuItemId: { item, quantity } }
+let currentRestaurantId = null; // which restaurant's menu is open
+let stompClient = null;   // WebSocket client
+
+// ── WEBSOCKET CONNECTION ───────────────────────────────────────────────
+// This enables real-time order tracking
+// When order status changes, server PUSHES to this connection
+// Customer's screen updates without refreshing
+function connectWebSocket() {
+    // Step 1: Create SockJS connection to /ws endpoint
+    // SockJS = fallback-enabled WebSocket
+    // Tries WebSocket first, falls back to polling if needed
+    const socket = new SockJS('/ws');
+
+    // Step 2: Create STOMP client on top of the connection
+    // STOMP = messaging protocol (like HTTP but for WebSocket)
+    stompClient = Stomp.over(socket);
+    stompClient.debug = null; // disable verbose debug logs
+
+    // Step 3: Connect with JWT for authentication
+    stompClient.connect(
+        { Authorization: token }, // headers — backend uses this to identify user
+
+        // ── On connected successfully ─────────────────────────────────
+        function() {
+            console.log('WebSocket connected!');
+
+            // Step 4: Subscribe to user-specific order updates
+            // /user/queue/order-updates → ONLY this user receives messages here
+            // When order status changes, OrderService calls:
+            //   messagingTemplate.convertAndSendToUser(customerId, "/queue/order-updates", update)
+            // Spring Security routes it to THIS user's WebSocket session
+            stompClient.subscribe('/user/queue/order-updates', function(msg) {
+                // msg.body = JSON string
+                const update = JSON.parse(msg.body);
+                // update = { orderId: 5, status: "PREPARING",
+                //            message: "Kitchen is cooking", timestamp: "..." }
+                handleOrderUpdate(update);
+            });
+        },
+
+        // ── On connection error ───────────────────────────────────────
+        function(error) {
+            console.log('WebSocket error:', error);
+            // Retry after 5 seconds
+            setTimeout(connectWebSocket, 5000);
+        }
+    );
+}
+
+// ── HANDLE REAL-TIME ORDER UPDATE ─────────────────────────────────────
+// Called every time server pushes an order status change
+function handleOrderUpdate(update) {
+    // Show the live panel
+    const panel = document.getElementById('livePanel');
+    panel.classList.add('show');
+
+    // Update order ID and message
+    document.getElementById('liveOrderId').textContent = update.orderId;
+    document.getElementById('liveMsg').textContent = update.message;
+
+    // All steps in order
+    const steps = [
+        'PLACED', 'CONFIRMED', 'PREPARING',
+        'READY', 'PICKED_UP', 'DELIVERED'
+    ];
+    const currentIndex = steps.indexOf(update.status);
+
+    // Update each step indicator
+    steps.forEach((step, index) => {
+        const el = document.getElementById('step-' + step);
+        if (!el) return;
+        el.className = 'step';
+        if (index < currentIndex) el.classList.add('done');       // past
+        else if (index === currentIndex) el.classList.add('active'); // current
+        // future steps stay grey (default)
+    });
+
+    showToast('📦 ' + update.message, 'success');
+}
+
+// ── LOAD RESTAURANTS ──────────────────────────────────────────────────
+async function loadRestaurants() {
+    try {
+        // GET /api/customer/restaurants
+        // CustomerOrderController.getRestaurants()
+        // Returns all open restaurants
+        const res = await axios.get('/api/customer/restaurants');
+        allRestaurants = res.data;
+        renderRestaurants(allRestaurants);
+    } catch(e) {
+        showToast('Failed to load restaurants', 'error');
+    }
+}
+
+// ── FILTER RESTAURANTS ────────────────────────────────────────────────
+function filterRestaurants(searchVal) {
+    if (!searchVal.trim()) {
+        renderRestaurants(allRestaurants);
+        return;
+    }
+    const q = searchVal.toLowerCase();
+    const filtered = allRestaurants.filter(r =>
+        r.name.toLowerCase().includes(q) ||
+        r.city.toLowerCase().includes(q) ||
+        (r.cuisine && r.cuisine.toLowerCase().includes(q))
+    );
+    renderRestaurants(filtered);
+}
+
+// ── RENDER RESTAURANT CARDS ────────────────────────────────────────────
+function renderRestaurants(list) {
+    const grid = document.getElementById('restaurantsGrid');
+    if (!list.length) {
+        grid.innerHTML =
+            '<div style="color:var(--muted)">No restaurants found</div>';
+        return;
+    }
+    grid.innerHTML = list.map(r => `
+        <div class="restaurant-card"
+             onclick="openMenu(${r.id}, '${r.name.replace(/'/g,"\\'")}')">
+            <!-- Image or emoji placeholder -->
+            <div class="card-img">
+                ${r.imageUrl
+                    ? `<img src="${r.imageUrl}"
+                         style="width:100%;height:100%;object-fit:cover"
+                         onerror="this.parentElement.textContent='🍽️'">`
+                    : '🍽️'}
+            </div>
+            <div class="card-body">
+                <div class="card-name">${r.name}</div>
+                <div class="card-meta">
+                    ${r.cuisine ? r.cuisine + ' · ' : ''}${r.city}
+                </div>
+                <div class="card-meta">${r.address}</div>
+                <span class="open-badge ${r.open ? 'open' : 'closed'}">
+                    ● ${r.open ? 'Open' : 'Closed'}
+                </span>
+            </div>
+        </div>`).join('');
+}
+
+// ── OPEN MENU MODAL ────────────────────────────────────────────────────
+async function openMenu(restaurantId, restaurantName) {
+    currentRestaurantId = restaurantId;
+    document.getElementById('menuModalTitle').textContent =
+        '🍽️ ' + restaurantName;
+
+    try {
+        // GET /api/customer/restaurants/{id}/menu
+        // Returns only available menu items
+        const res = await axios.get(
+            `/api/customer/restaurants/${restaurantId}/menu`);
+        const items = res.data;
+
+        if (!items.length) {
+            document.getElementById('menuItemsContainer').innerHTML =
+                '<div style="color:var(--muted);padding:1rem">No items available</div>';
+        } else {
+            document.getElementById('menuItemsContainer').innerHTML =
+                items.map(item => `
+                <div class="menu-row">
+                    <div style="flex:1">
+                        <div class="item-name">${item.name}</div>
+                        <div class="item-desc">${item.description || ''}</div>
+                        <div class="item-price">₹${item.price}</div>
+                        ${item.category
+                            ? `<div style="font-size:0.72rem;color:var(--muted);
+                                 margin-top:2px">${item.category}</div>`
+                            : ''}
+                    </div>
+                    <!-- Quantity controls -->
+                    <div class="qty-controls">
+                        <button class="qty-btn"
+                          onclick="changeQty(${item.id}, -1, this)"
+                          data-item='${JSON.stringify(item)
+                            .replace(/'/g, "&#39;")}'>
+                          −
+                        </button>
+                        <span class="qty-num" id="qty-${item.id}">
+                          ${cart[item.id]?.quantity || 0}
+                        </span>
+                        <button class="qty-btn"
+                          onclick="changeQty(${item.id}, 1, this)"
+                          data-item='${JSON.stringify(item)
+                            .replace(/'/g, "&#39;")}'>
+                          +
+                        </button>
+                    </div>
+                </div>`).join('');
+        }
+
+        document.getElementById('menuOverlay').classList.add('open');
+    } catch(e) {
+        showToast('Failed to load menu', 'error');
+    }
+}
+
+// ── CHANGE ITEM QUANTITY ───────────────────────────────────────────────
+function changeQty(itemId, delta, btn) {
+    // Parse item from data attribute
+    const item = JSON.parse(btn.dataset.item);
+
+    // Initialize if first time
+    if (!cart[itemId]) {
+        cart[itemId] = { item, quantity: 0 };
+    }
+
+    // Update quantity — minimum 0
+    cart[itemId].quantity = Math.max(0, cart[itemId].quantity + delta);
+
+    // Remove from cart if quantity reaches 0
+    if (cart[itemId].quantity === 0) {
+        delete cart[itemId];
+    }
+
+    // Update quantity display in modal
+    const qtyEl = document.getElementById('qty-' + itemId);
+    if (qtyEl) qtyEl.textContent = cart[itemId]?.quantity || 0;
+
+    // Update cart bar at bottom
+    updateCartBar();
+}
+
+// ── UPDATE CART BAR ────────────────────────────────────────────────────
+function updateCartBar() {
+    const items = Object.values(cart);
+    const cartBar = document.getElementById('cartBar');
+
+    if (!items.length) {
+        cartBar.classList.remove('show');
+        return;
+    }
+
+    // Count total items
+    const totalCount = items.reduce((s, i) => s + i.quantity, 0);
+    // Calculate total price
+    const totalPrice = items.reduce(
+        (s, i) => s + (i.item.price * i.quantity), 0);
+
+    document.getElementById('cartCount').textContent =
+        totalCount + ' item' + (totalCount > 1 ? 's' : '');
+    document.getElementById('cartTotal').textContent =
+        '₹' + totalPrice.toFixed(0);
+
+    cartBar.classList.add('show');
+}
+
+// ── OPEN CHECKOUT ──────────────────────────────────────────────────────
+function openCheckout() {
+    const items = Object.values(cart);
+    const total = items.reduce(
+        (s, i) => s + (i.item.price * i.quantity), 0);
+
+    // Show cart items summary
+    document.getElementById('checkoutItemsSummary').innerHTML =
+        items.map(i => `
+        <div style="display:flex;justify-content:space-between;
+          padding:8px 0;border-bottom:1px solid var(--border);
+          font-size:0.88rem">
+            <span>${i.quantity}× ${i.item.name}</span>
+            <span style="color:var(--primary)">
+              ₹${(i.item.price * i.quantity).toFixed(0)}
+            </span>
+        </div>`).join('');
+
+    document.getElementById('checkoutTotal').textContent =
+        '₹' + total.toFixed(0);
+
+    closeOverlay('menuOverlay');
+    document.getElementById('checkoutOverlay').classList.add('open');
+}
+
+// ── PLACE ORDER ────────────────────────────────────────────────────────
+async function placeOrder() {
+    const address = document.getElementById('deliveryAddress').value.trim();
+    const notes   = document.getElementById('orderNotes').value.trim();
+
+    if (!address) {
+        showToast('Please enter delivery address', 'error');
+        return;
+    }
+
+    // Build items array for request
+    const items = Object.entries(cart).map(([id, val]) => ({
+        menuItemId: parseInt(id),
+        quantity:   val.quantity
+    }));
+
+    try {
+        // POST /api/customer/orders
+        // Body: { restaurantId, deliveryAddress, notes, items: [...] }
+        const res = await axios.post('/api/customer/orders', {
+            restaurantId:    currentRestaurantId,
+            deliveryAddress: address,
+            notes:           notes || null,
+            items:           items
+        });
+
+        // Close checkout modal
+        closeOverlay('checkoutOverlay');
+
+        // Clear cart
+        cart = {};
+        updateCartBar();
+
+        // Clear address field
+        document.getElementById('deliveryAddress').value = '';
+        document.getElementById('orderNotes').value = '';
+
+        showToast('🎉 Order placed! Tracking live...', 'success');
+
+        // Immediately show live panel with PLACED status
+        // (WebSocket will update this as status changes)
+        handleOrderUpdate({
+            orderId:  res.data.orderId,
+            status:   'PLACED',
+            message:  'Order placed! Waiting for restaurant confirmation.'
+        });
+
+    } catch(e) {
+        showToast(
+            e.response?.data?.error || 'Failed to place order', 'error');
+    }
+}
+
+// ── SHOW ORDER HISTORY ─────────────────────────────────────────────────
+async function showSection(name) {
+    // Toggle sections
+    document.getElementById('sec-restaurants').style.display =
+        name === 'restaurants' ? 'block' : 'none';
+    document.getElementById('sec-orders').style.display =
+        name === 'orders' ? 'block' : 'none';
+
+    if (name === 'orders') {
+        try {
+            // GET /api/customer/orders
+            const res = await axios.get('/api/customer/orders');
+            const orders = res.data;
+
+            document.getElementById('orderHistList').innerHTML =
+                orders.length
+                ? orders.map(o => `
+                    <div class="order-hist-card">
+                        <div style="flex:1">
+                            <div style="font-weight:700;margin-bottom:4px">
+                                Order #${o.orderId}
+                            </div>
+                            <div style="font-size:0.82rem;color:var(--muted)">
+                                🏪 ${o.restaurantName}
+                            </div>
+                            <div style="font-size:0.82rem;color:var(--muted)">
+                                📍 ${o.deliveryAddress}
+                            </div>
+                            <div style="font-size:0.78rem;color:var(--muted);
+                              margin-top:4px">
+                                🕐 ${new Date(o.createdAt)
+                                    .toLocaleString('en-IN')}
+                            </div>
+                            <div style="color:var(--primary);font-weight:700;
+                              margin-top:4px">₹${o.totalAmount}</div>
+                        </div>
+                        <div style="text-align:right">
+                            <span class="status-badge ${o.status}">
+                              ${o.status}
+                            </span>
+                            ${o.status === 'PLACED' || o.status === 'CONFIRMED'
+                                ? `<br><button class="btn btn-danger btn-small"
+                                     style="margin-top:8px"
+                                     onclick="cancelOrder(${o.orderId})">
+                                     Cancel
+                                   </button>`
+                                : ''}
+                        </div>
+                    </div>`)
+                    .join('')
+                : '<div style="color:var(--muted)">No orders yet</div>';
+        } catch(e) {
+            showToast('Failed to load orders', 'error');
+        }
+    }
+}
+
+// ── CANCEL ORDER ───────────────────────────────────────────────────────
+async function cancelOrder(orderId) {
+    if (!confirm('Are you sure you want to cancel this order?')) return;
+    try {
+        // PUT /api/customer/orders/{id}/cancel
+        await axios.put(`/api/customer/orders/${orderId}/cancel`);
+        showToast('Order cancelled', 'success');
+        showSection('orders'); // reload list
+    } catch(e) {
+        showToast(
+            e.response?.data?.error || 'Cannot cancel this order', 'error');
+    }
+}
+
+// ── HELPERS ────────────────────────────────────────────────────────────
+function closeOverlay(id) {
+    document.getElementById(id).classList.remove('open');
+}
+
+function logout() {
+    localStorage.removeItem('fd_token');
+    window.location.href = '/index.html';
+}
+
+function showToast(msg, type) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = 'toast show' + (type ? ' ' + type : '');
+    setTimeout(() => t.className = 'toast', 3500);
+}
+
+// ── INIT ───────────────────────────────────────────────────────────────
+connectWebSocket(); // open WebSocket for real-time tracking
+loadRestaurants();  // load restaurants on page start
+
+</script>
+</body>
+</html>

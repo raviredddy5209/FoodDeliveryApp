@@ -1,0 +1,74 @@
+WHAT HAPPENS IN YOUR QUERY (WITHOUT JOIN FETCH)
+
+When you do:
+
+List<DeliveryAssignment> findByDeliveryPartnerId(Long id);
+
+Spring generates SQL like:
+
+SELECT * FROM delivery_assignments WHERE partner_id = ?
+
+So it loads ONLY:
+
+DeliveryAssignment ✔
+BUT NOT Order ❌
+NOT Customer ❌
+NOT Restaurant ❌
+
+Those become LAZY PROXIES.
+
+💥 WHY THIS CAUSES YOUR ERROR
+
+Later you do:
+
+a.getOrder().getCustomer().getName()
+
+But at that moment:
+
+Order is NOT actually loaded
+Hibernate tries to fetch it
+BUT session is already closed (API response time)
+💥 Crash → LazyInitializationException
+🔥 WHAT “JOIN FETCH” MEANS
+
+Instead of lazy loading, you tell Hibernate:
+
+“Load everything in ONE query right now.”
+
+✅ WITH JOIN FETCH
+@Query("""
+SELECT a FROM DeliveryAssignment a
+JOIN FETCH a.order o
+JOIN FETCH o.customer
+JOIN FETCH o.restaurant
+WHERE a.deliveryPartner.id = :id
+""")
+List<DeliveryAssignment> findMyAssignments(Long id);
+🧾 WHAT SQL IT GENERATES (SIMPLIFIED)
+SELECT *
+FROM delivery_assignments a
+JOIN orders o ON a.order_id = o.id
+JOIN users u ON o.customer_id = u.id
+JOIN restaurants r ON o.restaurant_id = r.id
+WHERE a.partner_id = ?
+💡 WHAT CHANGES AFTER JOIN FETCH
+Before	After
+Lazy proxies	Fully loaded objects
+Multiple DB calls	Single DB query
+Crash risk	Safe mapping
+Slower runtime	Faster UI response
+🧠 SIMPLE REAL-LIFE ANALOGY
+Without JOIN FETCH:
+
+You get a box (Assignment)
+Inside it are sealed boxes (Order, Customer, Restaurant)
+
+You open them later → but warehouse (DB session) is already closed ❌
+
+With JOIN FETCH:
+
+You get everything already unpacked ✔
+
+🚀 ONE-LINE DEFINITION
+
+JOIN FETCH means: “load main entity + its related entities together in one query to avoid lazy loading issues.”
