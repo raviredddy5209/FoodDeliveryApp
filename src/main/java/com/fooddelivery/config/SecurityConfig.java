@@ -98,11 +98,13 @@ public class SecurityConfig {
 
                 // WebSocket endpoint — must allow connection before auth
                 .requestMatchers("/ws/**").permitAll()
-
+                
                 // Customer APIs
                 .requestMatchers("/api/customer/**")
                     .hasRole("CUSTOMER")
                 // hasRole("CUSTOMER") → checks for "ROLE_CUSTOMER" in JWT
+                 // In authorizeHttpRequests — add this line
+                    .requestMatchers("/api/payment/**").hasRole("CUSTOMER")
 
                 // Restaurant owner APIs
                 .requestMatchers("/api/restaurant/**")

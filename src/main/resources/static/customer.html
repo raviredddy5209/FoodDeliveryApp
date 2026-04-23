@@ -75,19 +75,58 @@ nav {
   background: var(--surface2);
   color: var(--muted);
   border: 1px solid var(--border);
-  transition: all 0.3s;
+  transition: all 0.4s ease;
+  position: relative;
+  overflow: hidden;
 }
 /* Past steps — completed */
 .step.done {
-  background: rgba(74,222,128,0.1);
+  background: rgba(74,222,128,0.15);
   color: var(--success);
-  border-color: rgba(74,222,128,0.3);
+  border-color: rgba(74,222,128,0.4);
+  box-shadow: 0 0 8px rgba(74,222,128,0.4);
 }
 /* Current step — highlighted */
 .step.active {
   background: var(--primary);
   color: white;
   border-color: var(--primary);
+  box-shadow: 0 0 12px rgba(255,107,53,0.7);
+}
+@keyframes pulse {
+  0%   { box-shadow: 0 0 0px rgba(255,107,53,0.7); }
+  50%  { box-shadow: 0 0 16px rgba(255,107,53,1); }
+  100% { box-shadow: 0 0 0px rgba(255,107,53,0.7); }
+}
+@keyframes slideIn {
+  from { transform: translateY(10px); opacity: 0; }
+  to   { transform: translateY(0);    opacity: 1; }
+}
+
+/* ── animate-in ──────────────────────────────────────────────────── */
+/* Applied to each live card when it enters the DOM                  */
+/* Gives smooth slide-up entrance for newly placed orders            */
+.animate-in {
+  animation: slideIn 0.3s ease;
+}
+
+/* ── PROGRESS BAR ─────────────────────────────────────────────────── */
+/* Shows order completion % — fills left to right as status advances */
+.progress-bar {
+  margin-top: 10px;
+  height: 6px;
+  background: var(--surface2);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ff6b35, #ff9f1c);
+  width: 0%;
+  transition: width 0.6s ease; /* smooth fill when status changes */
+}
+.step.active {
+  animation: pulse 1.5s infinite;
 }
 
 /* ── SEARCH BAR ───────────────────────────────────────────────────── */
@@ -339,29 +378,9 @@ nav {
 <!-- ── LIVE ORDER TRACKING PANEL ──────────────────────────────────── -->
 <!-- Hidden until order is placed — WebSocket updates this in real-time -->
 <div class="main" id="liveSection" style="padding-bottom:0">
-  <div class="live-panel" id="livePanel">
-    <div class="live-header">
-      <div>
-        <div class="live-title">
-          🔴 Live: Order #<span id="liveOrderId">—</span>
-        </div>
-        <div class="live-msg" id="liveMsg">Waiting for update...</div>
-      </div>
-      <button class="btn btn-outline btn-small"
-        onclick="document.getElementById('livePanel').classList.remove('show')">
-        Hide
-      </button>
-    </div>
-    <!-- Step indicators — each becomes active as order progresses -->
-    <div class="status-steps">
-      <div class="step" id="step-PLACED">📋 Placed</div>
-      <div class="step" id="step-CONFIRMED">✅ Confirmed</div>
-      <div class="step" id="step-PREPARING">👨‍🍳 Preparing</div>
-      <div class="step" id="step-READY">🎁 Ready</div>
-      <div class="step" id="step-PICKED_UP">🛵 Picked Up</div>
-      <div class="step" id="step-DELIVERED">🏠 Delivered</div>
-    </div>
-  </div>
+  <!-- liveOrdersContainer holds one live-panel card per active order -->
+  <!-- renderLiveOrders() injects HTML here every time state changes  -->
+  <div id="liveOrdersContainer"></div>
 </div>
 
 <!-- ── MAIN CONTENT ────────────────────────────────────────────────── -->
@@ -449,7 +468,36 @@ nav {
     </div>
   </div>
 </div>
+<!-- ── PAYMENT MODAL ────────────────────────────────────────────────── -->
+<!-- Shown after order is created — customer pays here               -->
+<!-- Razorpay SDK opens its own modal on top of this                 -->
+<div class="overlay" id="paymentOverlay">
+  <div class="modal" style="max-width:440px;text-align:center">
+    <div class="modal-header" style="justify-content:center">
+      <div class="modal-title">💳 Complete Payment</div>
+    </div>
 
+    <!-- Order summary before payment -->
+    <div id="paymentSummary" style="margin-bottom:1.5rem"></div>
+
+    <!-- Pay button — opens Razorpay modal -->
+    <button class="btn btn-primary" id="payNowBtn"
+      style="width:100%;margin-bottom:0.8rem;font-size:1rem;padding:14px"
+      onclick="openRazorpay()">
+      Pay Now →
+    </button>
+
+    <!-- Cancel payment — order goes to PAYMENT_FAILED -->
+    <button class="btn btn-outline" style="width:100%"
+      onclick="cancelPayment()">
+      Cancel Payment
+    </button>
+
+    <div style="margin-top:1rem;font-size:0.75rem;color:var(--muted)">
+      🔒 Secured by Razorpay · Cards, UPI, Wallets accepted
+    </div>
+  </div>
+</div>
 <!-- ── CART BAR (fixed bottom) ────────────────────────────────────── -->
 <div class="cart-bar" id="cartBar">
   <div class="cart-info">
@@ -468,6 +516,8 @@ nav {
 <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
 <script src="/js/axios.min.js"></script>
+<!-- Razorpay Checkout SDK — loads Razorpay payment modal -->
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script>
 
 // ── AUTH CHECK ────────────────────────────────────────────────────────
@@ -489,6 +539,63 @@ let allRestaurants = [];  // all restaurants from API
 let cart = {};            // { menuItemId: { item, quantity } }
 let currentRestaurantId = null; // which restaurant's menu is open
 let stompClient = null;   // WebSocket client
+//let paymentSuccess = false;
+let paymentSessions = {};
+let activePaymentOrderId = null;
+// ── LIVE ORDERS MAP ───────────────────────────────────────────────────
+// Stores all active orders keyed by orderId
+// { orderId: { orderId, status, message } }
+// Updated by WebSocket pushes and re-rendered on every change
+// Multiple orders can be tracked simultaneously (like Swiggy/Zomato)
+let liveOrders = {};
+
+// ── STATUS CONFIG ─────────────────────────────────────────────────────
+// Maps each status to a fixed progress bar percentage
+// Using fixed values instead of formula so each step feels meaningful
+// PLACED=10 not 0 so user sees immediate progress after ordering
+const PROGRESS_MAP = {
+    'PLACED':    10,
+    'CONFIRMED': 30,
+    'PREPARING': 55,
+    'READY':     75,
+    'PICKED_UP': 90,
+    'DELIVERED': 100,
+    'CANCELLED': 0
+};
+
+// ── STEP LABELS ───────────────────────────────────────────────────────
+// Human-readable labels with emoji for each order step chip
+// Shown in the status-steps row inside each live order card
+const STEP_LABELS = {
+    'PLACED':    '📋 Placed',
+    'CONFIRMED': '✅ Confirmed',
+    'PREPARING': '👨‍🍳 Preparing',
+    'READY':     '🎁 Ready',
+    'PICKED_UP': '🛵 On Way',
+    'DELIVERED': '🏠 Delivered'
+};
+
+// ── STATUS MESSAGES ───────────────────────────────────────────────────
+// Customer-friendly messages shown below order title
+// Used both for WebSocket updates and when restoring orders on page reload
+const STATUS_MESSAGES = {
+    'PLACED':    '⏳ Waiting for restaurant to confirm...',
+    'CONFIRMED': '✅ Restaurant confirmed your order!',
+    'PREPARING': '👨‍🍳 Kitchen is preparing your food...',
+    'READY':     '🎁 Food ready! Delivery partner on the way...',
+    'PICKED_UP': '🛵 Your order is on the way to you!',
+    'DELIVERED': '🏠 Order delivered! Enjoy your meal! 🎉',
+    'CANCELLED': '❌ This order was cancelled'
+};
+function resetPaymentState(orderId) {
+    // Clear current active payment
+    currentPaymentData = null;
+
+    // Optional: clear session for that orderId
+    if (orderId && paymentSessions[orderId]) {
+        delete paymentSessions[orderId];
+    }
+}
 
 // ── WEBSOCKET CONNECTION ───────────────────────────────────────────────
 // This enables real-time order tracking
@@ -519,6 +626,7 @@ function connectWebSocket() {
             //   messagingTemplate.convertAndSendToUser(customerId, "/queue/order-updates", update)
             // Spring Security routes it to THIS user's WebSocket session
             stompClient.subscribe('/user/queue/order-updates', function(msg) {
+                console.log("MESSAGE RECEIVED:", msg.body);
                 // msg.body = JSON string
                 const update = JSON.parse(msg.body);
                 // update = { orderId: 5, status: "PREPARING",
@@ -539,32 +647,122 @@ function connectWebSocket() {
 // ── HANDLE REAL-TIME ORDER UPDATE ─────────────────────────────────────
 // Called every time server pushes an order status change
 function handleOrderUpdate(update) {
-    // Show the live panel
-    const panel = document.getElementById('livePanel');
-    panel.classList.add('show');
 
-    // Update order ID and message
-    document.getElementById('liveOrderId').textContent = update.orderId;
-    document.getElementById('liveMsg').textContent = update.message;
+    // 1. Store/update this order in the liveOrders map
+    // Use STATUS_MESSAGES fallback so message is always meaningful
+    liveOrders[update.orderId] = {
+        orderId: update.orderId,
+        status:  update.status,
+        message: update.message || STATUS_MESSAGES[update.status] || ''
+    };
+    console.log("Live Orders State:", liveOrders);
 
-    // All steps in order
-    const steps = [
-        'PLACED', 'CONFIRMED', 'PREPARING',
-        'READY', 'PICKED_UP', 'DELIVERED'
-    ];
-    const currentIndex = steps.indexOf(update.status);
+    // 2. Render all live orders
+    renderLiveOrders();
 
-    // Update each step indicator
-    steps.forEach((step, index) => {
-        const el = document.getElementById('step-' + step);
-        if (!el) return;
-        el.className = 'step';
-        if (index < currentIndex) el.classList.add('done');       // past
-        else if (index === currentIndex) el.classList.add('active'); // current
-        // future steps stay grey (default)
-    });
+    // 3. Auto-remove completed/cancelled orders after 5 seconds
+    // Gives customer time to read the final status before card disappears
+    if (update.status === 'DELIVERED' || update.status === 'CANCELLED') {
+        setTimeout(() => {
+            delete liveOrders[update.orderId];
+            renderLiveOrders();
+        }, 5000);
+    }
 
-    showToast('📦 ' + update.message, 'success');
+    // 4. Toast message
+    showToast('📦 ' + (update.message || STATUS_MESSAGES[update.status]), 'success');
+}
+
+// ── RENDER LIVE ORDERS ────────────────────────────────────────────────
+// Builds one live-panel card per active order and injects into DOM
+// Called every time liveOrders map changes (WebSocket update or cancel)
+// Orders sorted newest first (highest orderId first)
+function renderLiveOrders() {
+    const container = document.getElementById('liveOrdersContainer');
+    console.log("Container:", container);
+    console.log("Orders:", liveOrders);
+
+    // Sort newest order first — highest orderId = most recent
+    const orders = Object.values(liveOrders)
+        .sort((a, b) => b.orderId - a.orderId);
+
+    console.log("orders array", orders);
+    console.log("Rendering orders:", liveOrders);
+
+    if (!orders.length) {
+        container.innerHTML = '';
+        return;
+    }
+
+    container.innerHTML = orders.map(o => {
+        const steps = ['PLACED','CONFIRMED','PREPARING','READY','PICKED_UP','DELIVERED'];
+        const currentIndex = steps.indexOf(o.status);
+
+        // Build step chips — done/active/pending class applied per step
+        const stepsHtml = steps.map((step, i) => {
+            let cls = 'step';
+            if (i < currentIndex) cls += ' done';       // past steps — green
+            else if (i === currentIndex) cls += ' active'; // current — orange pulse
+
+            // Use friendly label from STEP_LABELS map instead of raw enum
+            return `<div class="${cls}">${STEP_LABELS[step] || step}</div>`;
+        }).join('');
+
+        // Use PROGRESS_MAP for accurate % per status
+        // This gives more meaningful visual weight to each stage
+        const progressPercent = PROGRESS_MAP[o.status] || 0;
+
+        return `
+        <div class="live-panel show animate-in" style="margin-bottom:1rem">
+          <div class="live-header">
+            <div>
+              <div class="live-title">🔴 Order #${o.orderId}</div>
+              <div class="live-msg">${o.message}</div>
+            </div>
+          </div>
+
+          <!-- Step chips showing current position in order lifecycle -->
+          <div class="status-steps">
+            ${stepsHtml}
+          </div>
+
+          <!-- Progress bar fills based on PROGRESS_MAP percentage -->
+          <div class="progress-bar">
+            <div class="progress-fill" style="width:${progressPercent}%"></div>
+          </div>
+        </div>`;
+    }).join('');
+}
+
+// ── LOAD LIVE ORDERS ON PAGE REFRESH ──────────────────────────────────
+// Restores active order tracking when customer refreshes the page
+// Without this, live panel would be empty after refresh even if
+// orders are still in progress — WebSocket alone can't restore past state
+async function loadLiveOrders() {
+    try {
+        // GET /api/customer/orders — fetch all customer orders
+        const res = await axios.get('/api/customer/orders');
+
+        // Filter only active orders — skip DELIVERED and CANCELLED
+        // These are the ones that need live tracking cards
+        const activeOrders = res.data.filter(o =>
+            o.status !== 'DELIVERED' && o.status !== 'CANCELLED'
+        );
+
+        // Populate liveOrders map from DB state
+        // Use STATUS_MESSAGES so message is meaningful on restore
+        activeOrders.forEach(o => {
+            liveOrders[o.orderId] = {
+                orderId: o.orderId,
+                status:  o.status,
+                message: STATUS_MESSAGES[o.status] || 'Order is ' + o.status
+            };
+        });
+
+        renderLiveOrders();
+    } catch (e) {
+        console.log("Failed to load live orders");
+    }
 }
 
 // ── LOAD RESTAURANTS ──────────────────────────────────────────────────
@@ -694,6 +892,11 @@ function changeQty(itemId, delta, btn) {
         cart[itemId] = { item, quantity: 0 };
     }
 
+    // ensure restaurant consistency
+    if (!currentRestaurantId) {
+        currentRestaurantId = item.restaurantId;
+    }
+
     // Update quantity — minimum 0
     cart[itemId].quantity = Math.max(0, cart[itemId].quantity + delta);
 
@@ -714,6 +917,7 @@ function changeQty(itemId, delta, btn) {
 function updateCartBar() {
     const items = Object.values(cart);
     const cartBar = document.getElementById('cartBar');
+    console.log("Cart items:", items);
 
     if (!items.length) {
         cartBar.classList.remove('show');
@@ -735,6 +939,22 @@ function updateCartBar() {
 }
 
 // ── OPEN CHECKOUT ──────────────────────────────────────────────────────
+ 
+// ── PAYMENT STATE ─────────────────────────────────────────────────────
+// Stored when backend creates the order and Razorpay order
+// Used by openRazorpay() to open the payment modal
+let currentPaymentData = null;
+// {
+//   orderId: 5,
+//   razorpayOrderId: "order_abc123",
+//   amountInPaise: 28000,
+//   currency: "INR",
+//   keyId: "rzp_test_xxx"
+// }
+
+// ── OPEN CHECKOUT ──────────────────────────────────────────────────────
+// Shows checkout modal with address and order summary
+// Payment happens AFTER this — in the payment modal
 function openCheckout() {
     const items = Object.values(cart);
     const total = items.reduce(
@@ -760,6 +980,8 @@ function openCheckout() {
 }
 
 // ── PLACE ORDER ────────────────────────────────────────────────────────
+// Creates the order in backend with PENDING_PAYMENT status
+// Then shows payment modal — payment happens next
 async function placeOrder() {
     const address = document.getElementById('deliveryAddress').value.trim();
     const notes   = document.getElementById('orderNotes').value.trim();
@@ -776,41 +998,356 @@ async function placeOrder() {
     }));
 
     try {
+        // Step 1: Create order in backend
         // POST /api/customer/orders
-        // Body: { restaurantId, deliveryAddress, notes, items: [...] }
-        const res = await axios.post('/api/customer/orders', {
+        // Order is created with status = PENDING_PAYMENT
+        // Restaurant is NOT notified yet
+		
+        const orderRes = await axios.post('/api/customer/orders', {
             restaurantId:    currentRestaurantId,
             deliveryAddress: address,
             notes:           notes || null,
             items:           items
         });
-
+		
+        const orderId = orderRes.data.orderId;
+		//resetPaymentState();
+		if (!orderId) {
+		    throw new Error("Order creation failed - no orderId returned");
+		}
         // Close checkout modal
         closeOverlay('checkoutOverlay');
 
-        // Clear cart
+        // Step 2: Initiate Razorpay payment
+        // POST /api/payment/initiate
+        // Backend creates Razorpay order and returns razorpayOrderId
+        const payRes = await axios.post('/api/payment/initiate', {
+            orderId: orderId
+        });
+
+        // Store payment data — used when Razorpay modal opens
+		currentPaymentData = payRes.data;
+		activePaymentOrderId = orderId; // 🔥 LOCK THIS ORDER
+		// 🔥 IMPORTANT: always ensure data exists before continuing
+		if (!currentPaymentData || !currentPaymentData.razorpayOrderId) {
+		    throw new Error("Invalid payment initialization response");
+		}
+
+        // currentPaymentData = {
+        //   orderId: 5,
+        //   razorpayOrderId: "order_abc123",
+        //   amountInPaise: 28000,
+        //   keyId: "rzp_test_xxx"
+        // }
+		// ✅ NOW create session correctly
+		paymentSessions[orderId] = {
+		    razorpayOrderId: currentPaymentData.razorpayOrderId,
+		    success: false,
+		    verified: false
+		};
+
+        // Step 3: Show payment summary in payment modal
+        const totalRs = (currentPaymentData.amountInPaise / 100).toFixed(0);
+        document.getElementById('paymentSummary').innerHTML = `
+            <div style="background:var(--surface2);border-radius:10px;
+              padding:1rem;margin-bottom:0.5rem">
+                <div style="font-size:1.4rem;font-weight:800;
+                  color:var(--primary)">₹${totalRs}</div>
+                <div style="font-size:0.82rem;color:var(--muted);
+                  margin-top:4px">Order #${orderId}</div>
+            </div>`;
+
+        // Show payment modal
+        document.getElementById('paymentOverlay').classList.add('open');
+
+        // Clear cart — order is created regardless of payment outcome
         cart = {};
         updateCartBar();
-
-        // Clear address field
+        currentRestaurantId = null;
         document.getElementById('deliveryAddress').value = '';
         document.getElementById('orderNotes').value = '';
 
-        showToast('🎉 Order placed! Tracking live...', 'success');
+    } catch(e) {
+        showToast(e.response?.data?.error || 'Failed to create order', 'error');
+    }
+}
 
-        // Immediately show live panel with PLACED status
-        // (WebSocket will update this as status changes)
-        handleOrderUpdate({
-            orderId:  res.data.orderId,
-            status:   'PLACED',
-            message:  'Order placed! Waiting for restaurant confirmation.'
+// ── OPEN RAZORPAY MODAL ────────────────────────────────────────────────
+// Opens Razorpay's built-in payment modal
+// Customer enters card/UPI/wallet details here
+// Razorpay handles all sensitive data — we never touch card numbers
+function openRazorpay() {
+	//const data = paymentSessions[orderId];
+	// 🔥 BLOCK multiple parallel payments
+	   if (activePaymentOrderId && paymentSessions[activePaymentOrderId]?.processing) {
+	       showToast("Payment already in progress", "error");
+	       return;
+	   }
+
+const orderId = currentPaymentData?.orderId;
+const session = paymentSessions[orderId];
+  if (!session) return;
+if (!orderId) {
+        showToast('Payment data missing', 'error');
+        return;
+    }
+	//🔥 mark processing
+	    paymentSessions[orderId] = {
+	        ...paymentSessions[orderId],
+	        processing: true
+	    };
+    if (!currentPaymentData) {
+        showToast('Payment data missing. Try again.', 'error');
+        return;
+    }
+	// prevent duplicate payment attempts
+	 
+	
+	//  paymentSuccess = false;
+    // Razorpay options — configures the payment modal
+    const options = {
+        // Public key — safe to use in frontend
+        key: currentPaymentData.keyId,
+
+        // Amount in paise
+        amount: currentPaymentData.amountInPaise,
+
+        currency: currentPaymentData.currency || 'INR',
+
+        // App name shown in Razorpay modal header
+        name: 'FoodDelivery',
+
+        description: 'Order #' + currentPaymentData.orderId,
+
+        // razorpayOrderId links this payment to our backend record
+        // This is the ID created by backend via Razorpay API
+        order_id: currentPaymentData.razorpayOrderId,
+
+        // ── SUCCESS CALLBACK ──────────────────────────────────────────
+        // Called by Razorpay after customer successfully pays
+        // Razorpay gives us 3 fields needed for verification
+		handler: async function(response) {
+		    const orderId = currentPaymentData?.orderId; // capture early
+
+		    try {
+		        await handlePaymentSuccess(response);
+
+				if (paymentSessions[orderId]) {
+				      paymentSessions[orderId].success = true;
+				  }
+
+		        resetPaymentState(orderId);
+		    } finally {
+		        resetPaymentUI();
+		    }
+		
+			//if (!paymentSessions[orderId]) return;
+			//resetPaymentState();
+        },
+
+        // ── MODAL DISMISS ─────────────────────────────────────────────
+        // Called when customer closes the Razorpay modal without paying
+        modal: {
+            ondismiss: async function() {
+				const orderId = currentPaymentData?.orderId;
+                await handlePaymentDismiss();
+				 
+				resetPaymentUI(); 
+
+				resetPaymentState();
+            }
+        },
+
+        // Pre-fill customer details so they don't have to type them
+        prefill: {
+            email: userEmail,
+        },
+
+        theme: {
+            color: '#ff6b35' // our brand orange
+        }
+    };
+
+    // Create and open Razorpay modal
+    // Razorpay object is loaded from the SDK script in <head>
+    const rzp = new Razorpay(options);
+
+    // ── PAYMENT FAILURE CALLBACK ──────────────────────────────────────
+    // Called when payment fails inside Razorpay modal
+    // Different from ondismiss — this is a declined/failed payment
+    rzp.on('payment.failed', async function(response) {
+		//if (paymentSuccess) return; // prevent fake failure
+        const reason = response.error?.description || 'Payment failed';
+        await handlePaymentFailure(reason);
+		resetPaymentUI(); 
+    });
+
+    rzp.open();
+}
+function resetPaymentUI() {
+    const btn = document.getElementById('payNowBtn');
+
+    btn.textContent = 'Pay Now →';
+    btn.disabled = false;
+
+    activePaymentOrderId = null;
+
+    if (currentPaymentData?.orderId) {
+        if (paymentSessions[currentPaymentData.orderId]) {
+            paymentSessions[currentPaymentData.orderId].processing = false;
+        }
+    }
+}
+// ── HANDLE PAYMENT SUCCESS ────────────────────────────────────────────
+// Called by Razorpay onSuccess handler
+// Sends payment details to backend for signature verification
+async function handlePaymentSuccess(razorpayResponse) {
+
+	if (currentPaymentData?.orderId && paymentSessions[currentPaymentData.orderId]) {
+	    paymentSessions[currentPaymentData.orderId].success = true;
+	}
+	//paymentSuccess = true;
+	 try {
+        document.getElementById('payNowBtn').textContent = 'Verifying...';
+        document.getElementById('payNowBtn').disabled = true;
+
+        // POST /api/payment/verify
+        // Backend verifies HMAC signature — confirms payment is genuine
+        // If valid → order status moves to PLACED → restaurant notified
+        const res = await axios.post('/api/payment/verify', {
+            razorpayOrderId:   razorpayResponse.razorpay_order_id,
+            razorpayPaymentId: razorpayResponse.razorpay_payment_id,
+            razorpaySignature: razorpayResponse.razorpay_signature
         });
+
+        // Close payment modal
+        closeOverlay('paymentOverlay');
+
+        showToast('🎉 Payment successful! Order confirmed.', 'success');
+
+        // Show live tracking card with PLACED status
+        // (WebSocket will update this as restaurant confirms, etc.)
+        handleOrderUpdate({
+            orderId: currentPaymentData.orderId,
+            status:  'PLACED',
+            message: STATUS_MESSAGES['PLACED']
+        });
+
+		const orderId = paymentSessions[currentPaymentData?.orderId] ? currentPaymentData.orderId : null;
+
+		resetPaymentState(orderId);
+		resetPaymentUI();
+		// cleanup session + state
+		
 
     } catch(e) {
         showToast(
-            e.response?.data?.error || 'Failed to place order', 'error');
+            e.response?.data?.error || 'Payment verification failed', 'error');
+        document.getElementById('payNowBtn').textContent = 'Pay Now →';
+        document.getElementById('payNowBtn').disabled = false;
     }
 }
+
+// ── HANDLE PAYMENT DISMISSED ──────────────────────────────────────────
+// Called when customer closes Razorpay modal without paying
+// Order stays in PENDING_PAYMENT — customer can retry
+async function handlePaymentDismiss() {
+    showToast('Payment cancelled. Your order is saved — try again.', 'error');
+    // Order stays in PENDING_PAYMENT status
+    // Customer can click pay again from order history
+    // We don't immediately cancel — give them a chance to retry
+}
+
+// ── HANDLE PAYMENT FAILURE ────────────────────────────────────────────
+// Called when Razorpay reports payment.failed event
+// Bank declined, card expired, etc.
+async function handlePaymentFailure(reason) {
+	// ignore fake/late failure after success
+	   // if (paymentSuccess) return;
+	   
+	   const orderId = currentPaymentData?.orderId;
+	   const session = paymentSessions[orderId];
+	   // If already success → ignore fake late failure
+	   if (session?.success) return;
+
+	if (!currentPaymentData?.razorpayOrderId) {
+	        console.log("No valid payment data");
+	        closeOverlay('paymentOverlay'); // optional but good UX
+	        showToast('Payment session expired. Please retry.', 'error');
+	        return;
+	    }
+try {
+        // Notify backend that payment failed
+        // Backend marks order as PAYMENT_FAILED
+        await axios.post('/api/payment/failure', {
+            razorpayOrderId: currentPaymentData?.razorpayOrderId,
+            reason:          reason
+        });
+    } catch(e) {
+        console.log('Failed to record payment failure:', e);
+    }
+//always cleanup UI
+    closeOverlay('paymentOverlay');
+    showToast('Payment failed: ' + reason, 'error');
+	// reset state
+    currentPaymentData = null;
+	resetPaymentState(orderId);
+}
+
+// ── CANCEL PAYMENT ────────────────────────────────────────────────────
+// Called when customer clicks "Cancel Payment" button in our modal
+// Before opening Razorpay — order is in PENDING_PAYMENT
+// We cancel the order entirely
+async function cancelPayment() {
+    if (!currentPaymentData) return;
+    try {
+        // Cancel the order on backend
+        await axios.put(`/api/customer/orders/${currentPaymentData.orderId}/cancel`);
+        closeOverlay('paymentOverlay');
+        showToast('Order cancelled', 'success');
+        currentPaymentData = null;
+    } catch(e) {
+        showToast('Failed to cancel order', 'error');
+    }
+}
+async function retryPayment(orderId) {
+    try {
+        showToast('Re-initiating payment...', 'success');
+
+        const res = await axios.post('/api/payment/initiate', {
+            orderId: orderId
+        });
+
+        currentPaymentData = res.data;
+
+        if (!currentPaymentData?.razorpayOrderId) {
+            throw new Error("Invalid retry response");
+        }
+
+        paymentSessions[orderId] = {
+            razorpayOrderId: currentPaymentData.razorpayOrderId,
+            success: false,
+            verified: false
+        };
+
+        const totalRs = (currentPaymentData.amountInPaise / 100).toFixed(0);
+
+        document.getElementById('paymentSummary').innerHTML = `
+            <div style="background:var(--surface2);border-radius:10px;
+              padding:1rem;margin-bottom:0.5rem">
+                <div style="font-size:1.4rem;font-weight:800;
+                  color:var(--primary)">₹${totalRs}</div>
+                <div style="font-size:0.82rem;color:var(--muted);
+                  margin-top:4px">Order #${orderId}</div>
+            </div>`;
+
+        document.getElementById('paymentOverlay').classList.add('open');
+
+    } catch (e) {
+        showToast('Failed to retry payment', 'error');
+    }
+}
+
 
 // ── SHOW ORDER HISTORY ─────────────────────────────────────────────────
 async function showSection(name) {
@@ -859,6 +1396,13 @@ async function showSection(name) {
                                      Cancel
                                    </button>`
                                 : ''}
+								${o.status === 'PENDING_PAYMENT' || o.status === 'PAYMENT_FAILED'
+								    ? `<br><button class="btn btn-primary btn-small"
+								         style="margin-top:8px"
+								         onclick="retryPayment(${o.orderId})">
+								         Pay Now
+								       </button>`
+								    : ''}
                         </div>
                     </div>`)
                     .join('')
@@ -876,6 +1420,12 @@ async function cancelOrder(orderId) {
         // PUT /api/customer/orders/{id}/cancel
         await axios.put(`/api/customer/orders/${orderId}/cancel`);
         showToast('Order cancelled', 'success');
+
+        // Remove cancelled order from live tracking map immediately
+        // Without this, card would stay until next WebSocket update
+        delete liveOrders[orderId];
+        renderLiveOrders();
+
         showSection('orders'); // reload list
     } catch(e) {
         showToast(
@@ -903,6 +1453,7 @@ function showToast(msg, type) {
 // ── INIT ───────────────────────────────────────────────────────────────
 connectWebSocket(); // open WebSocket for real-time tracking
 loadRestaurants();  // load restaurants on page start
+loadLiveOrders();   // restore active order cards if page was refreshed
 
 </script>
 </body>

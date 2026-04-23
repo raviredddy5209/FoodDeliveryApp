@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,12 +23,16 @@ import com.fooddelivery.order.entity.Order;
 import com.fooddelivery.order.entity.OrderItem;
 import com.fooddelivery.order.repository.OrderItemRepository;
 import com.fooddelivery.order.repository.OrderRepository;
+import com.fooddelivery.payment.entity.Payment;
+import com.fooddelivery.payment.repository.PaymentRepository;
+import com.fooddelivery.payment.service.PaymentService;
 import com.fooddelivery.restaurant.entity.MenuItem;
 import com.fooddelivery.restaurant.entity.Restaurant;
 import com.fooddelivery.restaurant.repository.MenuItemRepository;
 import com.fooddelivery.restaurant.repository.RestaurantRepository;
 import com.fooddelivery.user.entity.User;
 import com.fooddelivery.user.repository.UserRepository;
+import com.razorpay.RazorpayException;
 //Core business logic for orders
 //Every status change → SimpMessagingTemplate pushes to customer's browser
 @Service
@@ -38,7 +43,9 @@ public class OrderService {
 	@Autowired private OrderRepository orderRepository;
 	@Autowired private MenuItemRepository menuItemRepository;
 	@Autowired private OrderItemRepository orderItemRepository;
-	
+	@Autowired private PaymentService paymentService;
+	@Autowired private PaymentRepository paymentRepository;
+//	@Autowired private com.fooddelivery.payment.repository.PaymentRepository paymentRepository;
 	// ── THE WEBSOCKET SENDER ──────────────────────────────────────────
     // SimpMessagingTemplate = Spring's WebSocket message sender
     // Injected automatically because WebSocketConfig sets up the broker
@@ -46,7 +53,7 @@ public class OrderService {
     @Autowired
     private SimpMessagingTemplate messagingTemplate;
 	
-	
+  
 	//PLACE ORDER
 	//@TRANSACTIONAL = ALLL DB OPERATIONS SUCEED OR ALL FAIL TOGETHER
 	//IF SAVING ORDERITEM FAILS , THE ORDER ITSELF IS ALSO ROLLED BACK
@@ -78,7 +85,7 @@ public class OrderService {
 		order.setRestaurant(restaurant);
 		order.setDeliveryAddress(dto.getDeliveryAddress());
 		order.setNotes(dto.getNotes());
-		order.setStatus(OrderStatus.PLACED);
+		order.setStatus(OrderStatus.PENDING_PAYMENT);//changed from placed
 		order.setTotalAmount(0.0);// placeholder - updated after items
 		
 		//save order first to get the id(needed for order items)
@@ -127,21 +134,7 @@ public class OrderService {
 		//customer browser receives this instantly via websocket
 		pushToCustomer(savedOrder,"order placed! waiting for restaurant confirmation");
 		
-		//6. Notify restaurant about new order
-		 // All restaurant staff subscribed to this topic receive alert
-		
-		Map<String, Object> restaurantNotif = new HashMap<>();
-		restaurantNotif.put("orderId", savedOrder.getId());
-		restaurantNotif.put("customerName",  customer.getName());
-		restaurantNotif.put("totalAmount",  total);
-		restaurantNotif.put("deliveryAddress",  dto.getDeliveryAddress());
-		restaurantNotif.put("notes",  dto.getNotes());
-		
-		messagingTemplate.convertAndSend(
-				"/topic/restaurant/" + restaurant.getId() + "/new-order",(Object)restaurantNotif);
-		 
-		 // Restaurant dashboard JS: stompClient.subscribe('/topic/restaurant/5/new-order', ...)
-		
+ 
 		return toDto(savedOrder,orderItems);
 	 
 	 
@@ -178,6 +171,46 @@ public class OrderService {
 		
 	}
 	
+	
+	// NEW: Called AFTER payment success
+    @Transactional
+    public void handlePaymentSuccess(Long orderId, String email) {
+
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+
+        order.setStatus(OrderStatus.PLACED);
+        orderRepository.save(order);
+
+        pushToCustomer(order, "Payment successful! Order placed.");
+
+        // Notify restaurant AFTER payment success
+        Map<String, Object> restaurantNotif = new HashMap<>();
+        restaurantNotif.put("orderId", order.getId());
+        restaurantNotif.put("customerName", order.getCustomer().getName());
+        restaurantNotif.put("totalAmount", order.getTotalAmount());
+
+        messagingTemplate.convertAndSend(
+                "/topic/restaurant/" + order.getRestaurant().getId() + "/new-order",
+             (Object)   restaurantNotif
+        );
+    }
+	
+    @Transactional
+    public void handlePaymentFailure(String razorpayOrderId) {
+
+        Payment payment = paymentRepository
+                .findByRazorpayOrderId(razorpayOrderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
+
+        Order order = payment.getOrder();
+
+        order.setStatus(OrderStatus.PAYMENT_FAILED);
+        orderRepository.save(order);
+
+        pushToCustomer(order, "Payment failed. Please try again.");
+    }
+	
 	//CANCEL ORDER
 	@Transactional
 	public void cancelOrder(Long orderId, String customerEmail) {
@@ -193,7 +226,8 @@ public class OrderService {
 		//Business rule :Only can cancel PLACED OR CONFIRMED
 		
 		if(order.getStatus() != OrderStatus.PLACED && 
-				order.getStatus() !=OrderStatus.CONFIRMED) {
+				order.getStatus() !=OrderStatus.CONFIRMED &&
+				order.getStatus() !=OrderStatus.PENDING_PAYMENT) {
 			
 			throw new com.fooddelivery.exception.BadRequestException(
 					"cannot cancel order in status" +order.getStatus() 
@@ -202,10 +236,18 @@ public class OrderService {
 		
 		order.setStatus(OrderStatus.CANCELLED);
 		orderRepository.save(order);
-		pushToCustomer(order, "Yopur Order has been cancelled");
-		
-		
+	    pushToCustomer(order, "Your order has been cancelled.");
+	    
+	    // NEW: Call PaymentService for refund (correct separation)
+        try {
+			paymentService.processRefund(orderId);
+		} catch (RazorpayException e) {
+			// TODO Auto-generated catch block
+			e.printStackTrace();
+		}
+		 
 	}
+		  
 	@Transactional
 	//Get customer Orders
 	 public List<OrderResponseDto> getCustomerOrders(String email) {
@@ -281,6 +323,34 @@ List<Order> findOrdersWithItems(Long customerId);
 		            .toList(); */
 		
 	  
+	
+	
+	@Transactional
+	public Long confirmOrderAfterPayment(String razorpayOrderId, String email) {
+
+	    Payment payment = paymentRepository
+	            .findByRazorpayOrderId(razorpayOrderId)
+	            .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
+
+	    Order order = payment.getOrder();
+
+	 // ✅ Allow retry success
+	    if (order.getStatus() != OrderStatus.PENDING_PAYMENT &&
+	        order.getStatus() != OrderStatus.PAYMENT_FAILED) {
+
+	        return order.getId();
+	    }
+
+	    order.setStatus(OrderStatus.PLACED);
+	    orderRepository.save(order);
+
+	    // push websocket + notify restaurant
+	    pushToCustomer(order, "Payment successful! Order placed.");
+	    return order.getId();
+
+	}
+	
+	
 	 	
 	 // GET RESTAURANT ORDERS
 	 @Transactional
@@ -335,6 +405,11 @@ List<Order> findOrdersWithItems(Long customerId);
 	    private void validateStatusTransition(OrderStatus current, OrderStatus next) {
 			// TODO Auto-generated method stub
 			Map<OrderStatus , List<OrderStatus>> allowed = new HashMap<>();
+
+		    // ── Add PENDING_PAYMENT and PAYMENT_FAILED transitions ────────────
+		    allowed.put(OrderStatus.PENDING_PAYMENT,
+		            List.of(OrderStatus.PLACED, OrderStatus.PAYMENT_FAILED,
+		                    OrderStatus.CANCELLED));
 			allowed.put(OrderStatus.PLACED,
 					List.of(OrderStatus.CONFIRMED, OrderStatus.CANCELLED));
 			allowed.put(OrderStatus.CONFIRMED,
